@@ -326,6 +326,18 @@ func (s *HashSet[T, H]) UnmarshalJSON(data []byte) error {
 	return unmarshalJSON[T](s, data)
 }
 
+// resetForUnmarshal clears the set so deserialization replaces its contents.
+//
+// A zero-value HashSet has no hash function or backing map, so it returns an
+// error instead of panicking when elements would be inserted.
+func (s *HashSet[T, H]) resetForUnmarshal() error {
+	if s.fn == nil || s.items == nil {
+		return errZeroValue
+	}
+	clear(s.items)
+	return nil
+}
+
 // Items returns a generator function for iterating each element in s by using
 // the range keyword.
 //

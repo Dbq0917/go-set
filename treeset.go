@@ -33,6 +33,7 @@ type TreeSet[T any] struct {
 	comparison CompareFunc[T]
 	root       *node[T]
 	marker     *node[T]
+	pool       []*node[T]
 	size       int
 }
 
@@ -67,10 +68,24 @@ func TreeSetFrom[T any](items []T, compare CompareFunc[T]) *TreeSet[T] {
 //
 // Returns true if s was modified (item was not already in s), false otherwise.
 func (s *TreeSet[T]) Insert(item T) bool {
-	return s.insert(&node[T]{
+	return s.insert(s.acquireNode(item))
+}
+
+// acquireNode returns a node holding item, reusing one from the pool when
+// possible so rebuilding the tree does not require a fresh allocation per
+// element.
+func (s *TreeSet[T]) acquireNode(item T) *node[T] {
+	if count := len(s.pool); count > 0 {
+		n := s.pool[count-1]
+		s.pool = s.pool[:count-1]
+		n.element = item
+		n.color = red
+		return n
+	}
+	return &node[T]{
 		element: item,
 		color:   red,
-	})
+	}
 }
 
 // InsertSlice will insert each item in items into s.
@@ -1007,6 +1022,50 @@ func (s *TreeSet[T]) MarshalJSON() ([]byte, error) {
 // UnmarshalJSON implements the json.Unmarshaler interface.
 func (s *TreeSet[T]) UnmarshalJSON(data []byte) error {
 	return unmarshalJSON[T](s, data)
+}
+
+// resetForUnmarshal clears the tree so deserialization replaces its contents.
+//
+// A zero-value TreeSet has no comparator, so it returns an error instead of
+// panicking when elements would be compared. Existing nodes are recycled into
+// the set's node pool rather than freed, allowing the subsequent inserts to
+// reuse the already allocated nodes instead of rebuilding the whole tree.
+func (s *TreeSet[T]) resetForUnmarshal() error {
+	if s.comparison == nil {
+		return errZeroValue
+	}
+
+	if s.marker == nil {
+		s.marker = &node[T]{color: black}
+	}
+
+	s.recycle(s.root)
+	s.root = nil
+	s.size = 0
+
+	s.marker.color = black
+	s.marker.left = nil
+	s.marker.right = nil
+	s.marker.parent = nil
+	return nil
+}
+
+// recycle moves the subtree rooted at n into the node pool, detaching each
+// node and dropping its element so referenced values can be garbage collected.
+func (s *TreeSet[T]) recycle(n *node[T]) {
+	if n == nil {
+		return
+	}
+	s.recycle(n.left)
+	s.recycle(n.right)
+
+	var zero T
+	n.element = zero
+	n.color = black
+	n.parent = nil
+	n.left = nil
+	n.right = nil
+	s.pool = append(s.pool, n)
 }
 
 func (s *TreeSet[T]) filterLeft(n *node[T], accept func(element T) bool, result *TreeSet[T]) {

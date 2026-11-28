@@ -298,6 +298,14 @@ func (s *Set[T]) UnmarshalJSON(data []byte) error {
 	return unmarshalJSON[T](s, data)
 }
 
+// resetForUnmarshal clears the set so deserialization replaces its contents.
+//
+// A zero-value Set is valid: Insert lazily initializes its underlying map.
+func (s *Set[T]) resetForUnmarshal() error {
+	clear(s.items)
+	return nil
+}
+
 // Items returns a generator function for iterating each element in s by using
 // the range keyword.
 //
